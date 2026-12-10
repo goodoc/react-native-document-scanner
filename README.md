@@ -1,4 +1,4 @@
-# react-native-document-scanner
+# @goodoc/react-native-document-scanner
 
 iOS VisionKit(`VNDocumentCameraViewController`)과 Android ML Kit Document Scanner를 감싼 React Native Turbo Module입니다.
 문서 테두리 인식, 자르기, 기울기 보정은 OS가 해주며, 촬영 화면도 OS가 제공하는 화면을 그대로 씁니다.
@@ -6,20 +6,22 @@ iOS VisionKit(`VNDocumentCameraViewController`)과 Android ML Kit Document Scann
 - React Native 0.76 이상, New Architecture 전용
 - iOS 13+, Android minSdk 24+ (Google Play 서비스 필요)
 
+npm에 같은 이름의 다른 라이브러리(`react-native-document-scanner`)가 있어 `@goodoc` 스코프를 붙였습니다. 이름만으로 설치하지 말고 아래 GitHub 주소로 설치하세요.
+
 ## 설치
 
 ```json
-"react-native-document-scanner": "https://github.com/goodoc/react-native-document-scanner.git#master"
+"@goodoc/react-native-document-scanner": "https://github.com/goodoc/react-native-document-scanner.git#master"
 ```
 
-버전 태그 없이 `master`를 바라봅니다. `master`에 바뀐 내용을 앱에 받으려면 `yarn up react-native-document-scanner` 후 `pod install` 하세요(`yarn.lock`이 커밋을 고정합니다).
+버전 태그 없이 `master`를 바라봅니다. `master`에 바뀐 내용을 앱에 받으려면 `yarn up @goodoc/react-native-document-scanner` 후 `pod install` 하세요(`yarn.lock`이 커밋을 고정합니다).
 
 iOS는 `pod install`, `Info.plist`에 `NSCameraUsageDescription`이 있어야 합니다.
 
 ## 사용
 
 ```ts
-import { scanDocument } from 'react-native-document-scanner';
+import { scanDocument } from '@goodoc/react-native-document-scanner';
 
 const uris = await scanDocument({ maxPages: 1 }); // file:// URI 배열, 취소하면 []
 ```

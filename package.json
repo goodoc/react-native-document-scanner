@@ -1,5 +1,5 @@
 {
-  "name": "react-native-document-scanner",
+  "name": "@goodoc/react-native-document-scanner",
   "version": "1.0.0",
   "description": "Document scanner for React Native using iOS VisionKit and Android ML Kit Document Scanner",
   "license": "MIT",
