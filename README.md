@@ -9,8 +9,10 @@ iOS VisionKit(`VNDocumentCameraViewController`)과 Android ML Kit Document Scann
 ## 설치
 
 ```json
-"react-native-document-scanner": "https://github.com/goodoc/react-native-document-scanner.git#v1.0.0"
+"react-native-document-scanner": "https://github.com/goodoc/react-native-document-scanner.git#master"
 ```
+
+버전 태그 없이 `master`를 바라봅니다. `master`에 바뀐 내용을 앱에 받으려면 `yarn up react-native-document-scanner` 후 `pod install` 하세요(`yarn.lock`이 커밋을 고정합니다).
 
 iOS는 `pod install`, `Info.plist`에 `NSCameraUsageDescription`이 있어야 합니다.
 
