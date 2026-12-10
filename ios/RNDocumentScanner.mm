@@ -1,11 +1,15 @@
 #import "RNDocumentScanner.h"
 
+#import <AVFoundation/AVFoundation.h>
 #import <React/RCTUtils.h>
+
+#import "RNIdCardCameraViewController.h"
 
 @implementation RNDocumentScanner {
   RCTPromiseResolveBlock _resolve;
   RCTPromiseRejectBlock _reject;
   NSInteger _maxPages;
+  BOOL _isCameraOpen;
 }
 
 RCT_EXPORT_MODULE()
@@ -37,6 +41,51 @@ RCT_EXPORT_MODULE()
     scanner.delegate = self;
     [presenter presentViewController:scanner animated:YES completion:nil];
   });
+}
+
+- (void)openIdCardCamera:(NSString *)guideText
+                 resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject
+{
+  [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo
+                           completionHandler:^(BOOL granted) {
+                             dispatch_async(dispatch_get_main_queue(), ^{
+                               [self presentIdCardCamera:guideText granted:granted resolve:resolve reject:reject];
+                             });
+                           }];
+}
+
+- (void)presentIdCardCamera:(NSString *)guideText
+                    granted:(BOOL)granted
+                    resolve:(RCTPromiseResolveBlock)resolve
+                     reject:(RCTPromiseRejectBlock)reject
+{
+  if (!granted) {
+    reject(@"permission_denied", @"Camera permission denied", nil);
+    return;
+  }
+  if (_isCameraOpen) {
+    reject(@"in_progress", @"The camera is already open", nil);
+    return;
+  }
+  UIViewController *presenter = RCTPresentedViewController();
+  if (presenter == nil) {
+    reject(@"no_view_controller", @"No view controller to present the camera", nil);
+    return;
+  }
+
+  _isCameraOpen = YES;
+  RNIdCardCameraViewController *camera = [[RNIdCardCameraViewController alloc]
+      initWithGuideText:guideText
+             completion:^(NSURL *fileURL, NSError *error) {
+               self->_isCameraOpen = NO;
+               if (error != nil) {
+                 reject(error.userInfo[@"code"] ?: @"capture_failed", error.localizedDescription, error);
+               } else {
+                 resolve(fileURL.absoluteString ?: [NSNull null]);
+               }
+             }];
+  [presenter presentViewController:camera animated:YES completion:nil];
 }
 
 - (void)documentCameraViewController:(VNDocumentCameraViewController *)controller

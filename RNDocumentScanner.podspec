@@ -12,7 +12,7 @@ Pod::Spec.new do |s|
   s.platforms    = { :ios => "13.0" }
   s.source       = { :git => package["repository"]["url"], :tag => s.version }
   s.source_files = "ios/**/*.{h,m,mm}"
-  s.frameworks   = "VisionKit"
+  s.frameworks   = "VisionKit", "AVFoundation", "Vision", "CoreImage"
 
   install_modules_dependencies(s)
 end

@@ -17,6 +17,7 @@ class DocumentScannerModule(reactContext: ReactApplicationContext) :
   NativeDocumentScannerSpec(reactContext), ActivityEventListener {
 
   private var promise: Promise? = null
+  private var cameraPromise: Promise? = null
 
   init {
     reactContext.addActivityEventListener(this)
@@ -63,7 +64,39 @@ class DocumentScannerModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  override fun openIdCardCamera(guideText: String, promise: Promise) {
+    UiThreadUtil.runOnUiThread {
+      if (cameraPromise != null) {
+        promise.reject("in_progress", "The camera is already open")
+        return@runOnUiThread
+      }
+      val activity = reactApplicationContext.currentActivity
+      if (activity == null) {
+        promise.reject("no_activity", "No activity to launch the camera")
+        return@runOnUiThread
+      }
+      cameraPromise = promise
+      activity.startActivityForResult(
+        Intent(activity, IdCardCameraActivity::class.java).putExtra(IdCardCameraActivity.EXTRA_GUIDE_TEXT, guideText),
+        CAMERA_REQUEST_CODE,
+      )
+    }
+  }
+
   override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+    if (requestCode == CAMERA_REQUEST_CODE) {
+      val promise = cameraPromise ?: return
+      cameraPromise = null
+      when (resultCode) {
+        IdCardCameraActivity.RESULT_ERROR -> promise.reject(
+          data?.getStringExtra(IdCardCameraActivity.EXTRA_ERROR_CODE) ?: "capture_failed",
+          data?.getStringExtra(IdCardCameraActivity.EXTRA_ERROR_MESSAGE),
+        )
+        // 뒤로 가기로 닫으면 RESULT_CANCELED
+        else -> promise.resolve(data?.getStringExtra(IdCardCameraActivity.EXTRA_URI))
+      }
+      return
+    }
     if (requestCode != REQUEST_CODE) return
     val promise = this.promise ?: return
     this.promise = null
@@ -90,5 +123,6 @@ class DocumentScannerModule(reactContext: ReactApplicationContext) :
   companion object {
     const val NAME = "RNDocumentScanner"
     private const val REQUEST_CODE = 0x5CA1
+    private const val CAMERA_REQUEST_CODE = 0x5CA2
   }
 }

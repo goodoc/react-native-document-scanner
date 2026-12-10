@@ -1,7 +1,6 @@
 # @goodoc/react-native-document-scanner
 
-iOS VisionKit(`VNDocumentCameraViewController`)과 Android ML Kit Document Scanner를 감싼 React Native Turbo Module입니다.
-문서 테두리 인식, 자르기, 기울기 보정은 OS가 해주며, 촬영 화면도 OS가 제공하는 화면을 그대로 씁니다.
+신분증·문서 촬영용 React Native Turbo Module입니다. 외부 라이브러리 없이 OS와 Google 공식 SDK(VisionKit, Vision, AVFoundation / ML Kit, CameraX)만 씁니다.
 
 - React Native 0.76 이상, New Architecture 전용
 - iOS 13+, Android minSdk 24+ (Google Play 서비스 필요)
@@ -20,6 +19,26 @@ iOS는 `pod install`, `Info.plist`에 `NSCameraUsageDescription`이 있어야 �
 
 ## 사용
 
+### 신분증 카메라 `openIdCardCamera`
+
+신분증 모양 가이드 틀이 있는 카메라입니다. 자동 촬영 없이 셔터로만 찍고, 찍은 사진에서 신분증만 잘라 돌려줍니다.
+
+```ts
+import { openIdCardCamera } from '@goodoc/react-native-document-scanner';
+
+const uri = await openIdCardCamera({ guideText: '신분증을 틀에 맞춰 찍어 주세요' }); // file:// URI, 닫으면 null
+```
+
+1. 화면의 틀 영역만큼 사진을 자릅니다.
+2. 그 안에서 신분증을 찾아 여백을 지웁니다.
+   - iOS: Vision 문서 인식으로 네 꼭짓점을 찾아 기울기까지 폅니다.
+   - Android: ML Kit 물체 인식으로 신분증 영역(똑바른 네모)만 자릅니다. 기울기는 펴지 않습니다.
+3. 신분증을 못 찾으면 1번의 틀 영역 사진을 그대로 돌려줍니다.
+
+### 문서 스캐너 `scanDocument`
+
+iOS VisionKit, Android ML Kit Document Scanner 화면을 그대로 띄웁니다. 자동 촬영·안내 문구 등 화면은 바꿀 수 없습니다.
+
 ```ts
 import { scanDocument } from '@goodoc/react-native-document-scanner';
 
@@ -31,7 +50,9 @@ const uris = await scanDocument({ maxPages: 1 }); // file:// URI 배열, 취소�
 | code | 의미 |
 |---|---|
 | `unsupported` | 스캔할 수 없는 기기 (iOS 시뮬레이터, Google Play 서비스 없는 Android 등) |
-| `in_progress` | 이미 스캔 중 |
+| `in_progress` | 이미 스캔 중이거나 카메라가 열려 있음 |
+| `permission_denied` | 카메라 권한 거부 (`openIdCardCamera`) |
+| `no_camera` / `capture_failed` | 카메라를 쓸 수 없거나 촬영 실패 (`openIdCardCamera`) |
 | `scan_failed` / `save_failed` | 스캔 또는 저장 실패 |
 | `no_activity` / `no_view_controller` | 스캐너를 띄울 화면이 없음 |
 
