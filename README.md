@@ -13,7 +13,13 @@ npm에 같은 이름의 다른 라이브러리(`react-native-document-scanner`)�
 "@goodoc/react-native-document-scanner": "https://github.com/goodoc/react-native-document-scanner.git#master"
 ```
 
-버전 태그 없이 `master`를 바라봅니다. `master`에 바뀐 내용을 앱에 받으려면 `yarn up @goodoc/react-native-document-scanner` 후 `pod install` 하세요(`yarn.lock`이 커밋을 고정합니다).
+버전 태그 없이 `master`를 바라봅니다. `yarn.lock`이 설치한 시점의 커밋을 고정하므로, `master`에 바뀐 내용을 앱에 받으려면 지웠다가 다시 설치한 뒤 `pod install` 하세요. (`yarn up`은 npm에서 이름을 찾다가 실패하고, 같은 주소로 `yarn add`만 하면 예전 커밋을 그대로 씁니다.)
+
+```bash
+yarn remove @goodoc/react-native-document-scanner
+yarn add "@goodoc/react-native-document-scanner@https://github.com/goodoc/react-native-document-scanner.git#master"
+cd ios && pod install
+```
 
 iOS는 `pod install`, `Info.plist`에 `NSCameraUsageDescription`이 있어야 합니다.
 
