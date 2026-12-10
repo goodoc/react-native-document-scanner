@@ -32,6 +32,9 @@ import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updateLayoutParams
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.objects.ObjectDetection
@@ -118,6 +121,14 @@ class IdCardCameraActivity : ComponentActivity() {
 
     spinner = ProgressBar(this).apply { visibility = View.GONE }
     root.addView(spinner, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+
+    // 화면이 시스템 바 뒤까지 그려져서, 버튼은 상태 바·내비게이션 바 높이만큼 더 띄운다.
+    ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+      shutterButton.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = dp(32) + bars.bottom }
+      closeButton.updateLayoutParams<FrameLayout.LayoutParams> { topMargin = dp(8) + bars.top }
+      insets
+    }
     return root
   }
 
@@ -145,13 +156,14 @@ class IdCardCameraActivity : ComponentActivity() {
 
   private fun takePicture() {
     val capture = imageCapture ?: return
+    val frame = overlay.cardFrame()
     shutterButton.isEnabled = false
+    spinner.translationY = frame.centerY() - overlay.height / 2f
     spinner.visibility = View.VISIBLE
 
     val photoFile = File(cacheDir, "${UUID.randomUUID()}-original.jpg")
     val viewWidth = previewView.width
     val viewHeight = previewView.height
-    val frame = overlay.cardFrame()
 
     capture.takePicture(
       ImageCapture.OutputFileOptions.Builder(photoFile).build(),
