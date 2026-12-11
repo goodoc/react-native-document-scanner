@@ -43,19 +43,21 @@ RCT_EXPORT_MODULE()
   });
 }
 
-- (void)openIdCardCamera:(NSString *)guideText
+- (void)openIdCardCamera:(NSString *)title
+             description:(NSString *)description
                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject
 {
   [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo
                            completionHandler:^(BOOL granted) {
                              dispatch_async(dispatch_get_main_queue(), ^{
-                               [self presentIdCardCamera:guideText granted:granted resolve:resolve reject:reject];
+                               [self presentIdCardCamera:title description:description granted:granted resolve:resolve reject:reject];
                              });
                            }];
 }
 
-- (void)presentIdCardCamera:(NSString *)guideText
+- (void)presentIdCardCamera:(NSString *)title
+                description:(NSString *)description
                     granted:(BOOL)granted
                     resolve:(RCTPromiseResolveBlock)resolve
                      reject:(RCTPromiseRejectBlock)reject
@@ -76,8 +78,9 @@ RCT_EXPORT_MODULE()
 
   _isCameraOpen = YES;
   RNIdCardCameraViewController *camera = [[RNIdCardCameraViewController alloc]
-      initWithGuideText:guideText
-             completion:^(NSURL *fileURL, NSError *error) {
+      initWithTitle:title
+        description:description
+         completion:^(NSURL *fileURL, NSError *error) {
                self->_isCameraOpen = NO;
                if (error != nil) {
                  reject(error.userInfo[@"code"] ?: @"capture_failed", error.localizedDescription, error);

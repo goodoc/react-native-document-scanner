@@ -7,7 +7,9 @@ typedef void (^RNIdCardCameraCompletion)(NSURL *_Nullable fileURL, NSError *_Nul
 
 @interface RNIdCardCameraViewController : UIViewController
 
-- (instancetype)initWithGuideText:(NSString *)guideText completion:(RNIdCardCameraCompletion)completion;
+- (instancetype)initWithTitle:(NSString *)title
+                  description:(NSString *)description
+                   completion:(RNIdCardCameraCompletion)completion;
 
 @end
 

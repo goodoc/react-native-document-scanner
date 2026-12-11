@@ -7,6 +7,6 @@
       android:name="com.goodoc.documentscanner.IdCardCameraActivity"
       android:exported="false"
       android:screenOrientation="portrait"
-      android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+      android:theme="@android:style/Theme.Black.NoTitleBar" />
   </application>
 </manifest>

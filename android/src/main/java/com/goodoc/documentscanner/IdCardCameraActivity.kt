@@ -13,7 +13,11 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.ShapeDrawable
+import android.graphics.drawable.shapes.PathShape
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Bundle
@@ -21,6 +25,8 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -35,6 +41,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
+import androidx.core.widget.TextViewCompat
+import com.facebook.react.common.assets.ReactFontManager
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.objects.ObjectDetection
@@ -50,6 +59,7 @@ class IdCardCameraActivity : ComponentActivity() {
 
   private lateinit var previewView: PreviewView
   private lateinit var overlay: CardFrameOverlay
+  private lateinit var frameView: View
   private lateinit var shutterButton: View
   private lateinit var spinner: ProgressBar
   private var imageCapture: ImageCapture? = null
@@ -83,40 +93,65 @@ class IdCardCameraActivity : ComponentActivity() {
   }
 
   private fun buildLayout(): View {
-    val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+    val root = FrameLayout(this).apply { setBackgroundColor(BACKGROUND_COLOR) }
 
     previewView = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
     root.addView(previewView, FrameLayout.LayoutParams(MATCH, MATCH))
 
-    overlay = CardFrameOverlay(this, intent.getStringExtra(EXTRA_GUIDE_TEXT).orEmpty())
+    overlay = CardFrameOverlay(this) { cardFrame() }
     root.addView(overlay, FrameLayout.LayoutParams(MATCH, MATCH))
 
-    shutterButton = View(this).apply {
-      background = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(Color.WHITE)
-        setStroke(dp(4), Color.argb(102, 255, 255, 255))
+    // 닫기 버튼 아래부터 촬영 버튼 위까지의 가운데에 제목·틀·설명을 한 덩어리로 둔다.
+    val content = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER
+      updatePadding(left = dp(24), right = dp(24))
+    }
+    content.addView(
+      textView(intent.getStringExtra(EXTRA_TITLE).orEmpty(), "Pretendard-SemiBold", 20f, 30, Color.WHITE),
+      LinearLayout.LayoutParams(MATCH, WRAP),
+    )
+    frameView = object : View(this) {
+      override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        setMeasuredDimension(width, (width / FRAME_ASPECT_RATIO).roundToInt())
       }
+    }
+    content.addView(frameView, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(0, dp(20), 0, dp(20)) })
+    content.addView(
+      textView(intent.getStringExtra(EXTRA_DESCRIPTION).orEmpty(), "Pretendard-Regular", 13f, 20, Color.argb(179, 255, 255, 255)),
+      LinearLayout.LayoutParams(MATCH, WRAP),
+    )
+    root.addView(content, FrameLayout.LayoutParams(MATCH, MATCH))
+    frameView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> overlay.invalidate() }
+
+    shutterButton = View(this).apply {
+      background = LayerDrawable(
+        arrayOf(
+          GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.argb(102, 255, 255, 255))
+          },
+          GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.WHITE)
+          },
+        ),
+      ).apply { setLayerInset(1, dp(4), dp(4), dp(4), dp(4)) }
       contentDescription = "촬영"
       setOnClickListener { takePicture() }
     }
-    root.addView(
-      shutterButton,
-      FrameLayout.LayoutParams(dp(72), dp(72), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-        bottomMargin = dp(48)
-      },
-    )
+    root.addView(shutterButton, FrameLayout.LayoutParams(dp(SHUTTER_SIZE), dp(SHUTTER_SIZE), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
 
-    val closeButton = TextView(this).apply {
-      text = "닫기"
-      setTextColor(Color.WHITE)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-      setPadding(dp(16), dp(12), dp(16), dp(12))
+    val closeButton = ImageView(this).apply {
+      setImageDrawable(closeIcon())
+      setPadding(dp(4), dp(4), dp(4), dp(4))
+      contentDescription = "닫기"
       setOnClickListener { finishWithResult(null) }
     }
     root.addView(
       closeButton,
-      FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START).apply { topMargin = dp(16) },
+      FrameLayout.LayoutParams(dp(CLOSE_SIZE), dp(CLOSE_SIZE), Gravity.TOP or Gravity.START).apply { leftMargin = dp(16) },
     )
 
     spinner = ProgressBar(this).apply { visibility = View.GONE }
@@ -125,12 +160,42 @@ class IdCardCameraActivity : ComponentActivity() {
     // 화면이 시스템 바 뒤까지 그려져서, 버튼은 상태 바·내비게이션 바 높이만큼 더 띄운다.
     ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
       val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-      shutterButton.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = dp(32) + bars.bottom }
-      closeButton.updateLayoutParams<FrameLayout.LayoutParams> { topMargin = dp(8) + bars.top }
+      val bottomPadding = max(dp(48), bars.bottom + dp(16))
+      shutterButton.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = bottomPadding }
+      closeButton.updateLayoutParams<FrameLayout.LayoutParams> { topMargin = bars.top + dp(8) }
+      content.updatePadding(top = bars.top + dp(8) + dp(CLOSE_SIZE), bottom = bottomPadding + dp(SHUTTER_SIZE) + dp(24))
       insets
     }
     return root
   }
+
+  private fun textView(text: String, fontFamily: String, sizeSp: Float, lineHeightDp: Int, color: Int) = TextView(this).apply {
+    this.text = text
+    gravity = Gravity.CENTER
+    setTextColor(color)
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+    typeface = ReactFontManager.getInstance().getTypeface(fontFamily, Typeface.NORMAL, assets)
+    includeFontPadding = false
+    TextViewCompat.setLineHeight(this, dp(lineHeightDp))
+    visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+  }
+
+  // 피그마 ic_close (24 x 24)
+  private fun closeIcon(): ShapeDrawable {
+    val points = floatArrayOf(6.4f, 19f, 5f, 17.6f, 10.6f, 12f, 5f, 6.4f, 6.4f, 5f, 12f, 10.6f, 17.6f, 5f, 19f, 6.4f, 13.4f, 12f, 19f, 17.6f, 17.6f, 19f, 12f, 13.4f)
+    val path = Path().apply {
+      moveTo(points[0], points[1])
+      for (i in 2 until points.size step 2) lineTo(points[i], points[i + 1])
+      close()
+    }
+    return ShapeDrawable(PathShape(path, 24f, 24f)).apply {
+      paint.color = Color.WHITE
+      intrinsicWidth = dp(24)
+      intrinsicHeight = dp(24)
+    }
+  }
+
+  private fun cardFrame() = RectF(frameView.left.toFloat(), frameView.top.toFloat(), frameView.right.toFloat(), frameView.bottom.toFloat())
 
   private fun startCamera() {
     val providerFuture = ProcessCameraProvider.getInstance(this)
@@ -156,7 +221,7 @@ class IdCardCameraActivity : ComponentActivity() {
 
   private fun takePicture() {
     val capture = imageCapture ?: return
-    val frame = overlay.cardFrame()
+    val frame = cardFrame()
     shutterButton.isEnabled = false
     spinner.translationY = frame.centerY() - overlay.height / 2f
     spinner.visibility = View.VISIBLE
@@ -254,53 +319,68 @@ class IdCardCameraActivity : ComponentActivity() {
 
   private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
-  private class CardFrameOverlay(context: Context, private val guideText: String) : View(context) {
+  // 틀 바깥은 배경색으로 가려 틀 안에만 카메라가 보이고, 틀 네 모서리에 꺾쇠를 그린다.
+  private class CardFrameOverlay(context: Context, private val cardFrame: () -> RectF) : View(context) {
     private val density = resources.displayMetrics.density
-    private val dimPaint = Paint().apply { color = Color.argb(153, 0, 0, 0) }
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val backgroundPaint = Paint().apply { color = BACKGROUND_COLOR }
+    private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       style = Paint.Style.STROKE
       color = Color.WHITE
-      strokeWidth = 2 * density
-    }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = Color.WHITE
-      textAlign = Paint.Align.CENTER
-      textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, resources.displayMetrics)
-      isFakeBoldText = true
-    }
-    private val radius = 12 * density
-
-    // 화면 가운데보다 조금 위에 둔다.
-    fun cardFrame(): RectF {
-      val inset = 24 * density
-      val frameWidth = width - inset * 2
-      val frameHeight = frameWidth / CARD_ASPECT_RATIO
-      val top = (height - frameHeight) / 2 - 40 * density
-      return RectF(inset, top, inset + frameWidth, top + frameHeight)
+      strokeWidth = 3 * density
     }
 
     override fun onDraw(canvas: Canvas) {
       val frame = cardFrame()
-      val dim = Path().apply {
+      if (frame.isEmpty) return
+      val radius = 10 * density
+      val background = Path().apply {
         fillType = Path.FillType.EVEN_ODD
         addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
         addRoundRect(frame, radius, radius, Path.Direction.CW)
       }
-      canvas.drawPath(dim, dimPaint)
-      canvas.drawRoundRect(frame, radius, radius, borderPaint)
-      canvas.drawText(guideText, width / 2f, frame.top - 24 * density, textPaint)
+      canvas.drawPath(background, backgroundPaint)
+      canvas.drawPath(cornerPath(frame, radius), cornerPaint)
+    }
+
+    // 선 두께의 가운데를 따라 그린다.
+    private fun cornerPath(frame: RectF, radius: Float): Path {
+      val inset = cornerPaint.strokeWidth / 2
+      val arcRadius = radius - inset
+      val length = 28 * density
+      fun arc(centerX: Float, centerY: Float) = RectF(centerX - arcRadius, centerY - arcRadius, centerX + arcRadius, centerY + arcRadius)
+      return Path().apply {
+        moveTo(frame.left + inset, frame.top + length)
+        arcTo(arc(frame.left + radius, frame.top + radius), 180f, 90f)
+        lineTo(frame.left + length, frame.top + inset)
+
+        moveTo(frame.right - length, frame.top + inset)
+        arcTo(arc(frame.right - radius, frame.top + radius), 270f, 90f)
+        lineTo(frame.right - inset, frame.top + length)
+
+        moveTo(frame.right - inset, frame.bottom - length)
+        arcTo(arc(frame.right - radius, frame.bottom - radius), 0f, 90f)
+        lineTo(frame.right - length, frame.bottom - inset)
+
+        moveTo(frame.left + length, frame.bottom - inset)
+        arcTo(arc(frame.left + radius, frame.bottom - radius), 90f, 90f)
+        lineTo(frame.left + inset, frame.bottom - length)
+      }
     }
   }
 
   companion object {
-    const val EXTRA_GUIDE_TEXT = "guideText"
+    const val EXTRA_TITLE = "title"
+    const val EXTRA_DESCRIPTION = "description"
     const val EXTRA_URI = "uri"
     const val EXTRA_ERROR_CODE = "errorCode"
     const val EXTRA_ERROR_MESSAGE = "errorMessage"
     const val RESULT_ERROR = Activity.RESULT_FIRST_USER
 
-    // 신분증 비율 85.6mm x 54mm
-    private const val CARD_ASPECT_RATIO = 85.6f / 54f
+    // 피그마 시안의 촬영 틀 327 x 204
+    private const val FRAME_ASPECT_RATIO = 327f / 204f
+    private const val SHUTTER_SIZE = 68
+    private const val CLOSE_SIZE = 32
+    private val BACKGROUND_COLOR = Color.rgb(0x16, 0x18, 0x1D)
     private const val MAX_DECODE_SIZE = 3000
     // 틀 넓이 대비 이보다 작게 찾으면 신분증이 아닌 것으로 본다.
     private const val MIN_CARD_AREA = 0.2f

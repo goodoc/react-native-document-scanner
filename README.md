@@ -32,8 +32,16 @@ iOS는 `pod install`, `Info.plist`에 `NSCameraUsageDescription`이 있어야 �
 ```ts
 import { openIdCardCamera } from '@goodoc/react-native-document-scanner';
 
-const uri = await openIdCardCamera({ guideText: '신분증을 틀에 맞춰 찍어 주세요' }); // file:// URI, 닫으면 null
+const uri = await openIdCardCamera(); // file:// URI, 닫으면 null
+
+// 문구만 바꿀 때 (네이티브 빌드 없이 반영)
+await openIdCardCamera({
+  title: '신분증 뒷면을\n사각형 안에 맞춰 주세요', // 틀 위 제목, \n으로 줄바꿈
+  description: '빛이 반사되지 않게 어두운 바닥에 놓고 찍어 주세요', // 틀 아래 안내, 빈 문자열이면 숨김
+});
 ```
+
+화면은 피그마 `[CONNECT] 모바일 앱 DEV` 2-23 신분증 촬영 화면을 따릅니다. 틀 바깥은 배경색으로 가리고 틀 안에만 카메라가 보입니다.
 
 1. 화면의 틀 영역만큼 사진을 자릅니다.
 2. 그 안에서 신분증을 찾아 여백을 지웁니다.

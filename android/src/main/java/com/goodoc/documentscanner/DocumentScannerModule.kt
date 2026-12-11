@@ -64,7 +64,7 @@ class DocumentScannerModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun openIdCardCamera(guideText: String, promise: Promise) {
+  override fun openIdCardCamera(title: String, description: String, promise: Promise) {
     UiThreadUtil.runOnUiThread {
       if (cameraPromise != null) {
         promise.reject("in_progress", "The camera is already open")
@@ -77,7 +77,9 @@ class DocumentScannerModule(reactContext: ReactApplicationContext) :
       }
       cameraPromise = promise
       activity.startActivityForResult(
-        Intent(activity, IdCardCameraActivity::class.java).putExtra(IdCardCameraActivity.EXTRA_GUIDE_TEXT, guideText),
+        Intent(activity, IdCardCameraActivity::class.java)
+          .putExtra(IdCardCameraActivity.EXTRA_TITLE, title)
+          .putExtra(IdCardCameraActivity.EXTRA_DESCRIPTION, description),
         CAMERA_REQUEST_CODE,
       )
     }

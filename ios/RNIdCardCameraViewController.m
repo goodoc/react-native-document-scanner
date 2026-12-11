@@ -4,36 +4,117 @@
 #import <CoreImage/CoreImage.h>
 #import <Vision/Vision.h>
 
-// 신분증 비율 85.6mm x 54mm
-static const CGFloat kCardAspectRatio = 85.6 / 54.0;
+// 피그마 시안의 촬영 틀 327 x 204
+static const CGFloat kFrameAspectRatio = 327.0 / 204.0;
 // 틀 넓이 대비 이보다 작게 찾으면 신분증이 아닌 것으로 본다.
 static const CGFloat kMinimumCardArea = 0.2;
 static const VNConfidence kMinimumCardConfidence = 0.5;
-static const CGFloat kFrameHorizontalInset = 24;
-static const CGFloat kShutterSize = 72;
+static const CGFloat kHorizontalInset = 24;
+static const CGFloat kFrameRadius = 10;
+static const CGFloat kCornerLength = 28;
+static const CGFloat kCornerWidth = 3;
+static const CGFloat kContentGap = 20;
+static const CGFloat kCloseSize = 32;
+static const CGFloat kShutterSize = 68;
+static const CGFloat kShutterRingWidth = 4;
+
+static UIColor *BackgroundColor(void)
+{
+  return [UIColor colorWithRed:0x16 / 255.0 green:0x18 / 255.0 blue:0x1D / 255.0 alpha:1];
+}
+
+static UIFont *PretendardFont(NSString *name, CGFloat size, UIFontWeight fallbackWeight)
+{
+  return [UIFont fontWithName:name size:size] ?: [UIFont systemFontOfSize:size weight:fallbackWeight];
+}
+
+static NSAttributedString *TextWithLineHeight(NSString *text, UIFont *font, CGFloat lineHeight, UIColor *color)
+{
+  NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
+  paragraph.minimumLineHeight = lineHeight;
+  paragraph.maximumLineHeight = lineHeight;
+  paragraph.alignment = NSTextAlignmentCenter;
+  return [[NSAttributedString alloc] initWithString:text
+                                         attributes:@{
+                                           NSFontAttributeName : font,
+                                           NSForegroundColorAttributeName : color,
+                                           NSParagraphStyleAttributeName : paragraph,
+                                           NSBaselineOffsetAttributeName : @((lineHeight - font.lineHeight) / 4),
+                                         }];
+}
+
+// 피그마 ic_close (24 x 24)
+static UIImage *CloseIcon(void)
+{
+  return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(24, 24)]
+      imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        CGFloat points[][2] = {{6.4, 19},  {5, 17.6},  {10.6, 12}, {5, 6.4},   {6.4, 5},   {12, 10.6},
+                               {17.6, 5},  {19, 6.4},  {13.4, 12}, {19, 17.6}, {17.6, 19}, {12, 13.4}};
+        UIBezierPath *path = [UIBezierPath bezierPath];
+        for (int i = 0; i < 12; i++) {
+          CGPoint point = CGPointMake(points[i][0], points[i][1]);
+          i == 0 ? [path moveToPoint:point] : [path addLineToPoint:point];
+        }
+        [path closePath];
+        [UIColor.whiteColor setFill];
+        [path fill];
+      }];
+}
+
+// 틀 네 모서리의 꺾쇠. 선 두께의 가운데를 따라 그린다.
+static UIBezierPath *CornerPath(CGRect frame)
+{
+  CGFloat inset = kCornerWidth / 2;
+  CGFloat radius = kFrameRadius - inset;
+  CGFloat minX = CGRectGetMinX(frame), minY = CGRectGetMinY(frame);
+  CGFloat maxX = CGRectGetMaxX(frame), maxY = CGRectGetMaxY(frame);
+  UIBezierPath *path = [UIBezierPath bezierPath];
+
+  [path moveToPoint:CGPointMake(minX + inset, minY + kCornerLength)];
+  [path addArcWithCenter:CGPointMake(minX + kFrameRadius, minY + kFrameRadius) radius:radius startAngle:M_PI endAngle:M_PI * 1.5 clockwise:YES];
+  [path addLineToPoint:CGPointMake(minX + kCornerLength, minY + inset)];
+
+  [path moveToPoint:CGPointMake(maxX - kCornerLength, minY + inset)];
+  [path addArcWithCenter:CGPointMake(maxX - kFrameRadius, minY + kFrameRadius) radius:radius startAngle:M_PI * 1.5 endAngle:M_PI * 2 clockwise:YES];
+  [path addLineToPoint:CGPointMake(maxX - inset, minY + kCornerLength)];
+
+  [path moveToPoint:CGPointMake(maxX - inset, maxY - kCornerLength)];
+  [path addArcWithCenter:CGPointMake(maxX - kFrameRadius, maxY - kFrameRadius) radius:radius startAngle:0 endAngle:M_PI * 0.5 clockwise:YES];
+  [path addLineToPoint:CGPointMake(maxX - kCornerLength, maxY - inset)];
+
+  [path moveToPoint:CGPointMake(minX + kCornerLength, maxY - inset)];
+  [path addArcWithCenter:CGPointMake(minX + kFrameRadius, maxY - kFrameRadius) radius:radius startAngle:M_PI * 0.5 endAngle:M_PI clockwise:YES];
+  [path addLineToPoint:CGPointMake(minX + inset, maxY - kCornerLength)];
+  return path;
+}
 
 @interface RNIdCardCameraViewController () <AVCapturePhotoCaptureDelegate>
 @end
 
 @implementation RNIdCardCameraViewController {
-  NSString *_guideText;
+  NSString *_titleText;
+  NSString *_descriptionText;
   RNIdCardCameraCompletion _completion;
   AVCaptureSession *_session;
   AVCapturePhotoOutput *_photoOutput;
   AVCaptureVideoPreviewLayer *_previewLayer;
   dispatch_queue_t _sessionQueue;
-  CAShapeLayer *_dimLayer;
-  CAShapeLayer *_frameLayer;
-  UILabel *_guideLabel;
+  CAShapeLayer *_backgroundLayer;
+  CAShapeLayer *_cornerLayer;
+  UILabel *_titleLabel;
+  UILabel *_descriptionLabel;
   UIButton *_shutterButton;
   UIButton *_closeButton;
   UIActivityIndicatorView *_spinner;
 }
 
-- (instancetype)initWithGuideText:(NSString *)guideText completion:(RNIdCardCameraCompletion)completion
+- (instancetype)initWithTitle:(NSString *)title
+                  description:(NSString *)description
+                   completion:(RNIdCardCameraCompletion)completion
 {
   if (self = [super initWithNibName:nil bundle:nil]) {
-    _guideText = [guideText copy];
+    _titleText = [title copy];
+    _descriptionText = [description copy];
     _completion = [completion copy];
     _sessionQueue = dispatch_queue_create("com.goodoc.documentscanner.camera", DISPATCH_QUEUE_SERIAL);
     self.modalPresentationStyle = UIModalPresentationFullScreen;
@@ -46,15 +127,15 @@ static const CGFloat kShutterSize = 72;
   return UIInterfaceOrientationMaskPortrait;
 }
 
-- (BOOL)prefersStatusBarHidden
+- (UIStatusBarStyle)preferredStatusBarStyle
 {
-  return YES;
+  return UIStatusBarStyleLightContent;
 }
 
 - (void)viewDidLoad
 {
   [super viewDidLoad];
-  self.view.backgroundColor = UIColor.blackColor;
+  self.view.backgroundColor = BackgroundColor();
 
   _session = [AVCaptureSession new];
   _session.sessionPreset = AVCaptureSessionPresetPhoto;
@@ -62,38 +143,46 @@ static const CGFloat kShutterSize = 72;
   _previewLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
   [self.view.layer addSublayer:_previewLayer];
 
-  _dimLayer = [CAShapeLayer layer];
-  _dimLayer.fillRule = kCAFillRuleEvenOdd;
-  _dimLayer.fillColor = [UIColor colorWithWhite:0 alpha:0.6].CGColor;
-  [self.view.layer addSublayer:_dimLayer];
+  // 틀 바깥은 배경색으로 가려 틀 안에만 카메라가 보인다.
+  _backgroundLayer = [CAShapeLayer layer];
+  _backgroundLayer.fillRule = kCAFillRuleEvenOdd;
+  _backgroundLayer.fillColor = BackgroundColor().CGColor;
+  [self.view.layer addSublayer:_backgroundLayer];
 
-  _frameLayer = [CAShapeLayer layer];
-  _frameLayer.fillColor = UIColor.clearColor.CGColor;
-  _frameLayer.strokeColor = UIColor.whiteColor.CGColor;
-  _frameLayer.lineWidth = 2;
-  [self.view.layer addSublayer:_frameLayer];
+  _cornerLayer = [CAShapeLayer layer];
+  _cornerLayer.fillColor = UIColor.clearColor.CGColor;
+  _cornerLayer.strokeColor = UIColor.whiteColor.CGColor;
+  _cornerLayer.lineWidth = kCornerWidth;
+  [self.view.layer addSublayer:_cornerLayer];
 
-  _guideLabel = [UILabel new];
-  _guideLabel.text = _guideText;
-  _guideLabel.textColor = UIColor.whiteColor;
-  _guideLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
-  _guideLabel.textAlignment = NSTextAlignmentCenter;
-  _guideLabel.numberOfLines = 0;
-  [self.view addSubview:_guideLabel];
+  _titleLabel = [UILabel new];
+  _titleLabel.numberOfLines = 0;
+  _titleLabel.attributedText = TextWithLineHeight(_titleText, PretendardFont(@"Pretendard-SemiBold", 20, UIFontWeightSemibold), 30, UIColor.whiteColor);
+  [self.view addSubview:_titleLabel];
+
+  _descriptionLabel = [UILabel new];
+  _descriptionLabel.numberOfLines = 0;
+  _descriptionLabel.attributedText = TextWithLineHeight(_descriptionText,
+                                                        PretendardFont(@"Pretendard-Regular", 13, UIFontWeightRegular),
+                                                        20,
+                                                        [UIColor colorWithWhite:1 alpha:0.7]);
+  [self.view addSubview:_descriptionLabel];
 
   _shutterButton = [UIButton buttonWithType:UIButtonTypeCustom];
-  _shutterButton.backgroundColor = UIColor.whiteColor;
+  _shutterButton.backgroundColor = [UIColor colorWithWhite:1 alpha:0.4];
   _shutterButton.layer.cornerRadius = kShutterSize / 2;
-  _shutterButton.layer.borderWidth = 4;
-  _shutterButton.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.4].CGColor;
+  CALayer *shutterInner = [CALayer layer];
+  shutterInner.backgroundColor = UIColor.whiteColor.CGColor;
+  shutterInner.frame = CGRectInset(CGRectMake(0, 0, kShutterSize, kShutterSize), kShutterRingWidth, kShutterRingWidth);
+  shutterInner.cornerRadius = kShutterSize / 2 - kShutterRingWidth;
+  [_shutterButton.layer addSublayer:shutterInner];
   _shutterButton.accessibilityLabel = @"촬영";
   [_shutterButton addTarget:self action:@selector(handlePressShutter) forControlEvents:UIControlEventTouchUpInside];
   [self.view addSubview:_shutterButton];
 
-  _closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
-  [_closeButton setTitle:@"닫기" forState:UIControlStateNormal];
-  [_closeButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-  _closeButton.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
+  _closeButton = [UIButton buttonWithType:UIButtonTypeCustom];
+  [_closeButton setImage:CloseIcon() forState:UIControlStateNormal];
+  _closeButton.accessibilityLabel = @"닫기";
   [_closeButton addTarget:self action:@selector(handlePressClose) forControlEvents:UIControlEventTouchUpInside];
   [self.view addSubview:_closeButton];
 
@@ -138,36 +227,46 @@ static const CGFloat kShutterSize = 72;
 {
   [super viewDidLayoutSubviews];
   CGRect bounds = self.view.bounds;
-  UIEdgeInsets safe = self.view.safeAreaInsets;
   _previewLayer.frame = bounds;
 
   CGRect frame = [self cardFrame];
-  UIBezierPath *dim = [UIBezierPath bezierPathWithRect:bounds];
-  [dim appendPath:[UIBezierPath bezierPathWithRoundedRect:frame cornerRadius:12]];
-  _dimLayer.path = dim.CGPath;
-  _dimLayer.frame = bounds;
-  _frameLayer.path = [UIBezierPath bezierPathWithRoundedRect:frame cornerRadius:12].CGPath;
-  _frameLayer.frame = bounds;
+  UIBezierPath *background = [UIBezierPath bezierPathWithRect:bounds];
+  [background appendPath:[UIBezierPath bezierPathWithRoundedRect:frame cornerRadius:kFrameRadius]];
+  _backgroundLayer.path = background.CGPath;
+  _backgroundLayer.frame = bounds;
+  _cornerLayer.path = CornerPath(frame).CGPath;
+  _cornerLayer.frame = bounds;
 
-  CGFloat labelWidth = CGRectGetWidth(bounds) - kFrameHorizontalInset * 2;
-  CGSize labelSize = [_guideLabel sizeThatFits:CGSizeMake(labelWidth, CGFLOAT_MAX)];
-  _guideLabel.frame = CGRectMake(kFrameHorizontalInset, CGRectGetMinY(frame) - 24 - labelSize.height, labelWidth, labelSize.height);
+  CGFloat textWidth = CGRectGetWidth(frame);
+  CGFloat titleHeight = [_titleLabel sizeThatFits:CGSizeMake(textWidth, CGFLOAT_MAX)].height;
+  CGFloat descriptionHeight = [_descriptionLabel sizeThatFits:CGSizeMake(textWidth, CGFLOAT_MAX)].height;
+  _titleLabel.frame = CGRectMake(kHorizontalInset, CGRectGetMinY(frame) - kContentGap - titleHeight, textWidth, titleHeight);
+  _descriptionLabel.frame = CGRectMake(kHorizontalInset, CGRectGetMaxY(frame) + kContentGap, textWidth, descriptionHeight);
 
-  _shutterButton.frame = CGRectMake((CGRectGetWidth(bounds) - kShutterSize) / 2,
-                                    CGRectGetHeight(bounds) - safe.bottom - 32 - kShutterSize,
-                                    kShutterSize,
-                                    kShutterSize);
-  _closeButton.frame = CGRectMake(16, MAX(safe.top, 16) + 8, 60, 44);
+  _shutterButton.frame = CGRectMake((CGRectGetWidth(bounds) - kShutterSize) / 2, [self shutterTop], kShutterSize, kShutterSize);
+  _closeButton.frame = CGRectMake(16, self.view.safeAreaInsets.top + 8, kCloseSize, kCloseSize);
   _spinner.center = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
 }
 
-// 화면 가운데보다 조금 위에 둔다.
+- (CGFloat)shutterTop
+{
+  CGFloat bottomPadding = MAX(48, self.view.safeAreaInsets.bottom + 16);
+  return CGRectGetHeight(self.view.bounds) - bottomPadding - kShutterSize;
+}
+
+// 닫기 버튼 아래부터 촬영 버튼 위까지의 가운데에 제목·틀·설명을 한 덩어리로 둔다.
 - (CGRect)cardFrame
 {
   CGRect bounds = self.view.bounds;
-  CGFloat width = CGRectGetWidth(bounds) - kFrameHorizontalInset * 2;
-  CGFloat height = width / kCardAspectRatio;
-  return CGRectMake(kFrameHorizontalInset, (CGRectGetHeight(bounds) - height) / 2 - 40, width, height);
+  CGFloat width = CGRectGetWidth(bounds) - kHorizontalInset * 2;
+  CGFloat height = round(width / kFrameAspectRatio);
+  CGFloat titleHeight = [_titleLabel sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height;
+  CGFloat descriptionHeight = [_descriptionLabel sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height;
+  CGFloat top = self.view.safeAreaInsets.top + 8 + kCloseSize;
+  CGFloat bottom = [self shutterTop] - 24;
+  CGFloat groupHeight = titleHeight + kContentGap + height + kContentGap + descriptionHeight;
+  CGFloat groupTop = top + (bottom - top - groupHeight) / 2;
+  return CGRectMake(kHorizontalInset, round(groupTop + titleHeight + kContentGap), width, height);
 }
 
 - (void)handlePressClose
