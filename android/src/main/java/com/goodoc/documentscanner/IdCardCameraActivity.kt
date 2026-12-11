@@ -51,6 +51,7 @@ import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -280,15 +281,45 @@ class IdCardCameraActivity : ComponentActivity() {
     val width = (frame.width() / scale).roundToInt().coerceIn(1, upright.width - left)
     val height = (frame.height() / scale).roundToInt().coerceIn(1, upright.height - top)
     val framed = Bitmap.createBitmap(upright, left, top, width, height)
-    val card = runCatching { extractCard(framed) }.getOrNull() ?: framed
+    val card = runCatching { straightenCard(upright, left, top, width, height) }.getOrNull()
+      ?: runCatching { extractCard(framed) }.getOrNull()
+      ?: framed
 
     val outFile = File(cacheDir, "${UUID.randomUUID()}.jpg")
     outFile.outputStream().use { card.compress(Bitmap.CompressFormat.JPEG, 90, it) }
     return outFile
   }
 
-  // 틀 안에서 신분증을 찾아 여백을 지운다. 못 찾으면 null.
-  // ponytail: ML Kit은 똑바른 네모 상자만 줘서 기울기는 펴지 않는다. 필요하면 OpenCV로 꼭짓점을 찾아 setPolyToPoly로 편다.
+  // 틀보다 조금 넓게 신분증 꼭짓점을 찾아, 기울어진 카드를 반듯한 직사각형으로 편다. 못 찾으면 null.
+  private fun straightenCard(upright: Bitmap, frameLeft: Int, frameTop: Int, frameWidth: Int, frameHeight: Int): Bitmap? {
+    val marginX = (frameWidth * DETECT_MARGIN).roundToInt()
+    val marginY = (frameHeight * DETECT_MARGIN).roundToInt()
+    val left = (frameLeft - marginX).coerceAtLeast(0)
+    val top = (frameTop - marginY).coerceAtLeast(0)
+    val right = (frameLeft + frameWidth + marginX).coerceAtMost(upright.width)
+    val bottom = (frameTop + frameHeight + marginY).coerceAtMost(upright.height)
+
+    val scale = DETECT_SIZE.toFloat() / max(right - left, bottom - top)
+    val region = Bitmap.createBitmap(upright, left, top, right - left, bottom - top)
+    val small = Bitmap.createScaledBitmap(region, ((right - left) * scale).roundToInt(), ((bottom - top) * scale).roundToInt(), true)
+    val pixels = IntArray(small.width * small.height)
+    small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
+    val gray = FloatArray(pixels.size) { 0.299f * Color.red(pixels[it]) + 0.587f * Color.green(pixels[it]) + 0.114f * Color.blue(pixels[it]) }
+    val corners = CardCornerDetector.detect(gray, small.width, small.height) ?: return null
+    val src = FloatArray(8) { if (it % 2 == 0) corners[it] / scale + left else corners[it] / scale + top }
+
+    val cardWidth = max(hypot(src[2] - src[0], src[3] - src[1]), hypot(src[4] - src[6], src[5] - src[7])).roundToInt()
+    val cardHeight = (cardWidth / ID_CARD_ASPECT_RATIO).roundToInt()
+    val w = cardWidth.toFloat()
+    val h = cardHeight.toFloat()
+    val matrix = Matrix()
+    if (!matrix.setPolyToPoly(src, 0, floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h), 0, 4)) return null
+    return Bitmap.createBitmap(cardWidth, cardHeight, Bitmap.Config.ARGB_8888).also {
+      Canvas(it).drawBitmap(upright, matrix, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+    }
+  }
+
+  // 꼭짓점을 못 찾을 때: 틀 안에서 신분증을 찾아 여백만 지운다(기울기는 그대로). 못 찾으면 null.
   private fun extractCard(framed: Bitmap): Bitmap? {
     val detector = ObjectDetection.getClient(
       ObjectDetectorOptions.Builder().setDetectorMode(ObjectDetectorOptions.SINGLE_IMAGE_MODE).build(),
@@ -384,6 +415,11 @@ class IdCardCameraActivity : ComponentActivity() {
     private const val MAX_DECODE_SIZE = 3000
     // 틀 넓이 대비 이보다 작게 찾으면 신분증이 아닌 것으로 본다.
     private const val MIN_CARD_AREA = 0.2f
+    // 틀 밖으로 살짝 나간 카드도 찾도록 틀보다 이만큼 넓게 본다.
+    private const val DETECT_MARGIN = 0.1f
+    private const val DETECT_SIZE = 480
+    // 신분증 규격(85.6mm x 54mm)
+    private const val ID_CARD_ASPECT_RATIO = 85.6f / 54f
     private const val PERMISSION_REQUEST_CODE = 0x1D
     private const val MATCH = FrameLayout.LayoutParams.MATCH_PARENT
     private const val WRAP = FrameLayout.LayoutParams.WRAP_CONTENT
